@@ -1,53 +1,71 @@
-import Link from "next/link";
+"use client"; // 👈 App RouterでHooksを使うために必須の宣言
 
-import { LatestPost } from "~/app/_components/post";
-import { api, HydrateClient } from "~/trpc/server";
+import { useState } from "react";
+import { api } from "~/trpc/react";
 
-export default async function Home() {
-  const hello = await api.post.hello({ text: "from tRPC" });
+export default function Home() {
+  const [text, setText] = useState("");
+  
+  // App Router用のキャッシュ管理ツール
+  const utils = api.useUtils();
 
-  void api.post.getLatest.prefetch();
+  // バックエンドからメッセージ一覧を取得
+  const { data: messages, isLoading } = api.post.getMessages.useQuery();
+  
+  // 新しいメッセージを送信
+  const addMessageMutation = api.post.addMessage.useMutation({
+    onSuccess: async () => {
+      setText(""); 
+      await utils.post.getMessages.invalidate(); // 画面を自動更新
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    addMessageMutation.mutate({ text });
+  };
 
   return (
-    <HydrateClient>
-      <main className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-[#2e026d] to-[#15162c] text-white">
-        <div className="container flex flex-col items-center justify-center gap-12 px-4 py-16">
-          <h1 className="text-5xl font-extrabold tracking-tight sm:text-[5rem]">
-            Create <span className="text-[hsl(280,100%,70%)]">T3</span> App
-          </h1>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-8">
-            <Link
-              className="flex max-w-xs flex-col gap-4 rounded-xl bg-white/10 p-4 hover:bg-white/20"
-              href="https://create.t3.gg/en/usage/first-steps"
-              target="_blank"
-            >
-              <h3 className="text-2xl font-bold">First Steps →</h3>
-              <div className="text-lg">
-                Just the basics - Everything you need to know to set up your
-                database and authentication.
-              </div>
-            </Link>
-            <Link
-              className="flex max-w-xs flex-col gap-4 rounded-xl bg-white/10 p-4 hover:bg-white/20"
-              href="https://create.t3.gg/en/introduction"
-              target="_blank"
-            >
-              <h3 className="text-2xl font-bold">Documentation →</h3>
-              <div className="text-lg">
-                Learn more about Create T3 App, the libraries it uses, and how
-                to deploy it.
-              </div>
-            </Link>
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <p className="text-2xl text-white">
-              {hello ? hello.greeting : "Loading tRPC query..."}
-            </p>
-          </div>
+    <div className="min-h-screen bg-gray-50 py-10">
+      <div className="mx-auto max-w-md bg-white p-6 rounded-lg shadow-md">
+        <h1 className="text-2xl font-bold mb-6 text-gray-800 text-center">爆速一言掲示板</h1>
+        
+        <form onSubmit={handleSubmit} className="flex gap-2 mb-6">
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="いま何してる？"
+            className="border border-gray-300 p-2 flex-grow rounded focus:outline-none focus:ring-2 focus:ring-blue-500 text-black"
+          />
+          <button 
+            type="submit" 
+            disabled={addMessageMutation.isPending}
+            className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded disabled:bg-gray-400"
+          >
+            {addMessageMutation.isPending ? "送信中..." : "投稿"}
+          </button>
+        </form>
 
-          <LatestPost />
-        </div>
-      </main>
-    </HydrateClient>
+        {isLoading ? (
+          <p className="text-gray-500 text-center">読み込み中...</p>
+        ) : (
+          <ul className="space-y-3">
+            {messages?.map((msg) => (
+              <li key={msg.id} className="border-b border-gray-100 pb-3 last:border-none text-black">
+                <p className="text-gray-800">{msg.text}</p>
+                <span className="text-xs text-gray-400">
+                  {new Date(msg.created_at).toLocaleString("ja-JP")}
+                </span>
+              </li>
+            ))}
+            {messages?.length === 0 && (
+              <p className="text-gray-400 text-center text-sm">最初の投稿をしてみよう！</p>
+            )}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
